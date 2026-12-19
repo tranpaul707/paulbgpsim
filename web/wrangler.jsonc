@@ -1,0 +1,13 @@
+{
+  "name": "bgp-simulator",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-06-01",
+  // Only public/ is served. data/topology.bin is bundled into the Worker.
+  "assets": { "directory": "./public" },
+  "rules": [{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }],
+  // 30 runs per minute per IP address. period can be 10 or 60 seconds.
+  "ratelimits": [
+    { "name": "RUN_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BGP Simulator: how a route spreads across the Internet</title>
+<meta name="description" content="Step through BGP route propagation, hijacks and origin validation on a small network, then run it on 78,370 real networks.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="stepper.js"></script>
+<script type="module" src="internet.js"></script>
+</head>
+<body>
+<header class="intro wrap">
+  <h1>How a route spreads across the Internet</h1>
+  <p>The Internet is made of tens of thousands of separate networks, called autonomous systems (ASes). They use BGP to tell each other which addresses they can reach. This simulator follows one announcement from network to network, first on a small example and then on 78,370 real ones.</p>
+  <nav aria-label="Sections"><a href="#steps">Step by step</a><a href="#internet">Full Internet</a><a href="#code">Inside the code</a></nav>
+</header>
+
+<main>
+<section id="steps" class="wrap">
+  <h2>Step by step</h2>
+  <p class="lede">Fifteen made-up networks. Providers sit above their customers, and dashed lines join peers. Select any network to see the routes it was offered and why it chose one.</p>
+
+  <fieldset class="segments" id="scenario">
+    <legend class="sr">Scenario</legend>
+    <label><input type="radio" name="scenario" value="single" checked><span>One owner</span></label>
+    <label><input type="radio" name="scenario" value="hijack"><span>Hijack</span></label>
+    <label><input type="radio" name="scenario" value="rov"><span>Hijack with validation</span></label>
+  </fieldset>
+
+  <div class="stage">
+    <div class="board">
+      <svg id="graph" viewBox="0 0 580 480" role="group" aria-label="Network diagram"></svg>
+      <ul class="key" id="key"></ul>
+  <div class="transport">
+    <div class="buttons">
+      <button id="back" type="button">Back</button>
+      <button id="play" type="button" class="primary">Play</button>
+      <button id="next" type="button">Next</button>
+    </div>
+    <ol id="timeline"></ol>
+  </div>
+  <p class="caption" id="caption" aria-live="polite"></p>
+    </div>
+    <aside class="panel" id="panel" aria-label="Selected network"></aside>
+  </div>
+
+</section>
+
+<section id="internet" class="band">
+  <div class="wrap">
+  <h2>Full Internet</h2>
+  <p class="lede">The same process on the real AS graph, measured by CAIDA in October 2025. Each square is one network. It starts with a run from the simulator’s own input file: AS 1 owns 10.0.0.0/24, and AS 25 announces it too.</p>
+
+  <form id="controls" class="controls">
+    <label>Owner ASN<input id="owner" inputmode="numeric" list="known" value="1" autocomplete="off"></label>
+    <label>Hijacker ASN <input id="attacker" inputmode="numeric" list="known" value="25" placeholder="None" autocomplete="off"></label>
+    <label>Who validates routes
+      <select id="rov">
+        <option value="none">Nobody</option>
+        <option value="file" selected>The 19 in rov_asns.csv</option>
+        <option value="10">10 best-connected</option>
+        <option value="100">100 best-connected</option>
+        <option value="1000">1,000 best-connected</option>
+        <option value="10000">10,000 best-connected</option>
+      </select>
+    </label>
+    <button class="primary" type="submit" id="run" disabled>Run</button>
+  </form>
+  <datalist id="known">
+    <option value="13335">Cloudflare</option><option value="15169">Google</option><option value="16509">Amazon</option><option value="8075">Microsoft</option><option value="32934">Meta</option><option value="2906">Netflix</option><option value="3356">Lumen</option><option value="1299">Arelion</option><option value="174">Cogent</option><option value="7922">Comcast</option>
+  </datalist>
+  <p class="note">Hijacks here are hypothetical. Any ASN you enter belongs to a real network that has done nothing of the kind.</p>
+  <p id="status" class="status" role="status">Loading the network list…</p>
+
+  <div id="share"></div>
+  <div class="field">
+    <canvas id="map" role="img" aria-label="All networks grouped by rank, coloured by whose route they chose. The results below give the same totals."></canvas>
+    <div id="bands" aria-hidden="true"></div>
+    <div id="tip" hidden></div>
+  </div>
+
+  <div id="results" class="results" hidden>
+    <div><h3>How they learned it</h3><div id="learned"></div></div>
+    <div><h3>Networks in the path</h3><div id="lengths"></div></div>
+    <div class="wide"><h3>Look up a path</h3>
+      <label class="lookup">From ASN <input id="from" inputmode="numeric" list="known" value="15169" autocomplete="off"></label>
+      <p id="path" aria-live="polite"></p>
+    </div>
+  </div>
+  </div>
+</section>
+
+<section id="code" class="wrap">
+  <h2>Inside the code</h2>
+  <div class="prose">
+  <h3>Choosing between two routes</h3>
+  <p>When a network hears the same prefix twice, the simulator compares the routes in this order and stops at the first difference. The logic is <code>is_better_than()</code> in <code>as_graph.hpp</code>.</p>
+  <ol class="rules">
+    <li><b>Who sent it.</b> A customer’s route beats a peer’s, and a peer’s beats a provider’s. Customers pay to send traffic, and providers charge for it.</li>
+    <li><b>Path length.</b> Fewer networks in the path wins.</li>
+    <li><b>Lowest ASN.</b> If it’s still a tie, the neighbour with the lowest number wins.</li>
+  </ol>
+  <p>Two checks come first. A network that validates origins throws away routes marked invalid, and every network throws away a path it already appears in, which prevents loops.</p>
+
+  <h3>What runs, in order</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Stage</th><th>What happens</th><th>Function</th></tr></thead>
+    <tbody>
+      <tr><td>Build</td><td>Read the CAIDA file into lists of providers, customers and peers</td><td><code>buildGraph</code></td></tr>
+      <tr><td>Check</td><td>Look for a loop of networks that are each other’s providers, and warn if there is one</td><td><code>detectProviderCustomerCycle</code></td></tr>
+      <tr><td>Validate</td><td>Mark the networks that drop invalid routes</td><td><code>load_rov_asns</code></td></tr>
+      <tr><td>Announce</td><td>Give each owner its own prefix</td><td><code>load_announcements</code></td></tr>
+      <tr><td>Rank</td><td>Put each network one level above its highest customer</td><td><code>compute_rank</code></td></tr>
+      <tr><td>Propagate</td><td>Send routes up to providers, once across to peers, then down to customers</td><td><code>propagate</code></td></tr>
+      <tr><td>Write</td><td>Save every network’s chosen path, sorted by ASN and prefix</td><td><code>write_ribs_csv</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>What it leaves out</h3>
+  <p>Each pair of networks has a single relationship, and there are no link failures, timers or local routing preferences. The simulator also ranks a network’s own route below any it hears from others. A real router would keep its own, so some hijacks here can fool even the owner.</p>
+  <p>The simulator is written in C++. This site runs a JavaScript port, tested to give the same paths as the C++ version for every network in the graph.</p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>Network data: The CAIDA UCSD AS Relationships Dataset - October 2025. <a href="https://catalog.caida.org/dataset/as_relationships_serial_2">catalog.caida.org/dataset/as_relationships_serial_2</a>. <a href="https://www.caida.org/about/legal/aua/public_aua/">Terms of use</a></p>
+</footer>
+</body>
+</html>

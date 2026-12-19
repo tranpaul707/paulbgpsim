@@ -1,0 +1,17 @@
+{
+  "name": "bgp-simulator-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "topology": "node scripts/build-topology.mjs",
+    "pretest": "npm run topology",
+    "test": "node --test",
+    "predev": "npm run topology",
+    "dev": "wrangler dev",
+    "predeploy": "node scripts/check-prod.mjs && npm run topology",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
